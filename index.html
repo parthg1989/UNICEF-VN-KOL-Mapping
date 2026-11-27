@@ -27,7 +27,14 @@ body{font-family:"Inter",system-ui,sans-serif;background:var(--bg);color:var(--t
 .searchwrap input{width:100%;padding:9px 13px 9px 36px;border:1.5px solid var(--border);border-radius:9px;font-size:13px;font-family:inherit;outline:none;background:var(--unicef-pale2);color:var(--text);transition:.15s}
 .searchwrap input:focus{border-color:var(--unicef);background:#fff;box-shadow:0 0 0 3px rgba(28,171,226,.15)}
 .searchwrap svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--unicef);width:15px;height:15px}
-.sortgroup{display:flex;align-items:center;gap:0;margin-left:auto;border:1.5px solid var(--border);border-radius:10px;overflow:hidden;background:var(--unicef-pale2);flex-wrap:wrap}
+.sortgroup{display:flex;align-items:center;gap:0;border:1.5px solid var(--border);border-radius:10px;overflow:hidden;background:var(--unicef-pale2);flex-wrap:wrap}
+.agegroup{display:flex;align-items:center;gap:0;margin-left:auto;border:1.5px solid var(--border);border-radius:10px;overflow:hidden;background:var(--unicef-pale2)}
+.agegroup select{appearance:none;-webkit-appearance:none;border:none;border-left:1px solid var(--border);background:transparent;font-family:inherit;font-size:11.5px;font-weight:700;color:var(--unicef-dark,#1a3c5e);padding:8px 28px 8px 12px;cursor:pointer;background-image:url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%231CABE2' stroke-width='2'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 9px center;background-size:11px}
+.agegroup select:focus{outline:none}
+.agegroup.active{border-color:var(--unicef);background:var(--unicef)}
+.agegroup.active .sortlabel{color:#fff}
+.agegroup.active select{color:#fff;background-image:url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23ffffff' stroke-width='2'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5'/%3E%3C/svg%3E");border-left-color:rgba(255,255,255,.3)}
+.agegroup.active select option{color:#1a3c5e}
 .sortlabel{font-size:9.5px;font-weight:800;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);padding:0 12px;align-self:center}
 .sortbtn{padding:8px 12px;background:transparent;border:none;border-left:1px solid var(--border);font-size:11.5px;font-weight:700;font-family:inherit;cursor:pointer;color:var(--muted);transition:.13s;white-space:nowrap}
 .sortbtn.active{background:var(--unicef);color:#fff}
@@ -248,6 +255,7 @@ body{font-family:"Inter",system-ui,sans-serif;background:var(--bg);color:var(--t
 <div class="sortbar">
   <div class="searchwrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
     <input id="search" type="text" placeholder="Search name or @username (no accents needed)…"></div>
+  <div class="agegroup"><span class="sortlabel">Audience Age</span><select id="age-select" onchange="setFilter('age',this.value)" title="Filter by dominant audience age bracket (where HypeAuditor data is available)"></select></div>
   <div class="sortgroup"><span class="sortlabel">Sort by</span>
     <button class="sortbtn" data-metric="followers" onclick="setSort('followers')">Followers ↓</button>
     <button class="sortbtn" data-metric="er" onclick="setSort('er')">Eng. Rate ↓</button>
@@ -419,7 +427,6 @@ function renderSidebar(){
     <div class="side-block"><div class="side-h">Primary Platform</div>${opt("platform","All","All platforms")}${PLATS.map(p=>opt("platform",p,PLABEL[p],PCOLOR[p])).join("")}</div>
     <div class="side-block"><div class="side-h">Sector</div>${opt("sector","All","All sectors")}${sectors.map(s=>opt("sector",s,s,secColors[s])).join("")}</div>
     <div class="side-block"><div class="side-h">UNICEF Priority Themes</div>${opt("themes","All","All themes")}${[...new Set(scope().flatMap(d=>(d.themes||"").split(/[,;|]+/).map(t=>t.trim()).filter(Boolean)))].sort().map(t=>opt("themes",t,t)).join("")}</div>
-    <div class="side-block"><div class="side-h">Audience Age</div>${opt("age","All","All ages")}${AGE_ORDER.filter(a=>scope().some(d=>d._ageBracket===a)).map(a=>opt("age",a,a+(AGE_YOUTH[a]?' · '+AGE_YOUTH[a]:''))).join("")}<div style="font-size:10.5px;color:var(--muted);padding:6px 10px 0;line-height:1.5">Dominant audience age bracket. Data is gated by HypeAuditor and shown only where available.</div></div>
     <div class="side-block"><button class="reset-btn" onclick="resetFilters()">↺ Reset all filters</button></div>`;
 }
 
@@ -489,10 +496,29 @@ function card(d){
     <div class="card-plats">${PLATS.map(p=>platRow(d,p)).join("")}</div></div>`;
 }
 
+function renderAgeSelect(){
+  const sel=document.getElementById("age-select");if(!sel)return;
+  function ageCount(val){return scope().filter(d=>{
+    if(state.q){const q=norm(state.q);if(![d.name,d.bio].some(s=>norm(s).includes(q)))return false;}
+    if(state.sector!=="All"&&d.sector!==state.sector)return false;
+    if(state.tier!=="All"&&d.tier!==state.tier)return false;
+    if(state.platform!=="All"&&d._primary!==state.platform)return false;
+    if(state.unicef&&!d.unicef)return false;
+    if(state.themes!=="All"&&!(d.themes||"").split(/[,;|]+/).map(t=>t.trim()).some(t=>t===state.themes))return false;
+    return val==="All"?true:d._ageBracket===val;
+  }).length;}
+  const present=AGE_ORDER.filter(a=>scope().some(d=>d._ageBracket===a));
+  let html=`<option value="All">All ages (${ageCount("All")})</option>`;
+  present.forEach(a=>{const lbl=a+(AGE_YOUTH[a]?" · "+AGE_YOUTH[a]:"");html+=`<option value="${a}">${lbl} (${ageCount(a)})</option>`;});
+  sel.innerHTML=html;
+  sel.value=present.includes(state.age)||state.age==="All"?state.age:"All";
+  if(!present.includes(state.age)&&state.age!=="All")state.age="All";
+  document.querySelector(".agegroup").classList.toggle("active",state.age!=="All");
+}
 function render(){
   const rows=filtered();
   rows.sort((a,b)=>state.sortMetric==="name"?norm(a.name).localeCompare(norm(b.name)):sortVal(b)-sortVal(a));
-  renderCharts(rows);renderSidebar();updateResetBtn();
+  renderCharts(rows);renderSidebar();renderAgeSelect();updateResetBtn();
   document.querySelectorAll(".sortbtn[data-metric]").forEach(b=>b.classList.toggle("active",b.dataset.metric===state.sortMetric));
   document.querySelectorAll(".sortbtn[data-plat]").forEach(b=>b.classList.toggle("active",b.dataset.plat===state.sortPlat));
   document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));
