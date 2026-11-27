@@ -255,7 +255,7 @@ body{font-family:"Inter",system-ui,sans-serif;background:var(--bg);color:var(--t
 <div class="sortbar">
   <div class="searchwrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
     <input id="search" type="text" placeholder="Search name or @username (no accents needed)…"></div>
-  <div class="agegroup"><span class="sortlabel">Audience Age</span><select id="age-select" onchange="setFilter('age',this.value)" title="Filter by dominant audience age bracket (where HypeAuditor data is available)"></select></div>
+  <div class="agegroup"><span class="sortlabel">Audience Age</span><select id="age-select" onchange="setFilter('age',this.value)" title="Show influencers whose audience meaningfully reaches this age band (≥10%, where HypeAuditor data is available)"></select></div>
   <div class="sortgroup"><span class="sortlabel">Sort by</span>
     <button class="sortbtn" data-metric="followers" onclick="setSort('followers')">Followers ↓</button>
     <button class="sortbtn" data-metric="er" onclick="setSort('er')">Eng. Rate ↓</button>
@@ -323,17 +323,16 @@ let state={q:"",sector:"All",platform:"All",tier:"All",unicef:false,themes:"All"
 
 function scope(){ return tab==="top30"?DATA.filter(d=>d.top30):tab==="top60"?DATA.filter(d=>d.top60):DATA; }
 const AGE_ORDER=['13-17','18-24','25-34','35-44','45-54','55-64','65+'];
-const AGE_YOUTH={'13-17':'Youth','18-24':'Youth','25-34':'Parents','35-44':'Parents'};
-// Dominant audience age bracket for a profile, from its best available platform's age data (gated — may be null).
-function computeAgeBracket(d){
+const AGE_MIN=10; // a profile "reaches" an age band when >= this % of its audience is in it
+// Age bands a profile meaningfully reaches, from its best available platform's age data (gated — may be empty).
+function computeAgeBrackets(d){
   const order=[d._primary,'instagram','tiktok','youtube'];const seen={};
   for(const p of order){if(!p||seen[p])continue;seen[p]=1;const o=d[p];if(o&&o.audience&&o.audience.age){
-    let best=null,bv=-1;for(const k of AGE_ORDER){const v=o.audience.age[k];if(v!=null&&v>bv){bv=v;best=k;}}
-    if(best)return best;
+    return AGE_ORDER.filter(a=>(o.audience.age[a]||0)>=AGE_MIN);
   }}
-  return null;
+  return [];
 }
-DATA.forEach(d=>{d._ageBracket=computeAgeBracket(d);});
+DATA.forEach(d=>{d._ageBrackets=computeAgeBrackets(d);});
 
 function filtered(){
   const q=norm(state.q);
@@ -344,7 +343,7 @@ function filtered(){
     if(state.platform!=="All"&&d._primary!==state.platform)return false;
     if(state.unicef&&!d.unicef)return false;
     if(state.themes!=="All"&&!(d.themes||"").split(/[,;|]+/).map(t=>t.trim()).some(t=>t===state.themes))return false;
-    if(state.age!=="All"&&d._ageBracket!==state.age)return false;
+    if(state.age!=="All"&&!(d._ageBrackets||[]).includes(state.age))return false;
     return true;
   });
 }
@@ -399,13 +398,13 @@ function renderSidebar(){
       if(key!=="platform"&&state.platform!=="All"&&d._primary!==state.platform)return false;
       if(key!=="unicef"&&state.unicef&&!d.unicef)return false;
       if(key!=="themes"&&state.themes!=="All"&&!(d.themes||"").split(/[,;|]+/).map(t=>t.trim()).some(t=>t===state.themes))return false;
-      if(key!=="age"&&state.age!=="All"&&d._ageBracket!==state.age)return false;
+      if(key!=="age"&&state.age!=="All"&&!(d._ageBrackets||[]).includes(state.age))return false;
       if(key==="sector")return d.sector===val;
       if(key==="tier")return d.tier===val;
       if(key==="platform")return d._primary===val;
       if(key==="unicef")return d.unicef;
       if(key==="themes")return (d.themes||"").split(/[,;|]+/).map(t=>t.trim()).some(t=>t===val);
-      if(key==="age")return d._ageBracket===val;
+      if(key==="age")return (d._ageBrackets||[]).includes(val);
       return true;
     }).length;
   }
@@ -498,6 +497,10 @@ function card(d){
 
 function renderAgeSelect(){
   const sel=document.getElementById("age-select");if(!sel)return;
+  const grp=document.querySelector(".agegroup");
+  // Age filter applies only to the audience-profiled tiers (Top 60 / Top 30), not the full 200 directory.
+  if(tab==="all"){ if(grp)grp.style.display="none"; if(state.age!=="All")state.age="All"; return; }
+  if(grp)grp.style.display="";
   function ageCount(val){return scope().filter(d=>{
     if(state.q){const q=norm(state.q);if(![d.name,d.bio].some(s=>norm(s).includes(q)))return false;}
     if(state.sector!=="All"&&d.sector!==state.sector)return false;
@@ -505,15 +508,13 @@ function renderAgeSelect(){
     if(state.platform!=="All"&&d._primary!==state.platform)return false;
     if(state.unicef&&!d.unicef)return false;
     if(state.themes!=="All"&&!(d.themes||"").split(/[,;|]+/).map(t=>t.trim()).some(t=>t===state.themes))return false;
-    return val==="All"?true:d._ageBracket===val;
+    return val==="All"?true:(d._ageBrackets||[]).includes(val);
   }).length;}
-  const present=AGE_ORDER.filter(a=>scope().some(d=>d._ageBracket===a));
   let html=`<option value="All">All ages (${ageCount("All")})</option>`;
-  present.forEach(a=>{const lbl=a+(AGE_YOUTH[a]?" · "+AGE_YOUTH[a]:"");html+=`<option value="${a}">${lbl} (${ageCount(a)})</option>`;});
+  AGE_ORDER.forEach(a=>{html+=`<option value="${a}">${a} (${ageCount(a)})</option>`;});
   sel.innerHTML=html;
-  sel.value=present.includes(state.age)||state.age==="All"?state.age:"All";
-  if(!present.includes(state.age)&&state.age!=="All")state.age="All";
-  document.querySelector(".agegroup").classList.toggle("active",state.age!=="All");
+  sel.value=state.age;
+  grp.classList.toggle("active",state.age!=="All");
 }
 function render(){
   const rows=filtered();
